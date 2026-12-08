@@ -100,3 +100,22 @@ cargo build --release --features server --bin server
 ```
 
 Déployez le binaire `target/release/server` avec le dossier `dist/` sur **Fly.io**, **Railway**, **Render** ou un VPS derrière Nginx/Caddy TLS (`COOKIE_SECURE=true`).
+
+---
+
+## Espace Invité & Partage (`/`, `/voeux`, `/amir-et-leslie`, `/qr`)
+
+L'espace invité est servi directement sur la racine `/` (ainsi que `/voeux`, `/voeux/:slug` et l'URL courte configurable `public_slug`, par défaut `/amir-et-leslie`).
+
+### Migration SQL complémentaire (`002_guest_portal.sql`)
+Exécutez également [`supabase/migrations/002_guest_portal.sql`](supabase/migrations/002_guest_portal.sql) dans le **SQL Editor** de Supabase :
+- Ajoute `edit_token_hash`, `relation`, `client_ip_hash`, `user_agent`, `replaced_by` et le statut `pending` sur `messages`
+- Ajoute `suggested_themes`, `max_messages_per_guest`, `public_slug` et `link_opens_count` sur `wedding_config`
+- Crée la table `link_opens`, la fonction `record_public_link_open` et `purge_stale_pending_messages()` (purge des uploads `pending` > 24 h, planifiable avec `pg_cron`)
+
+### Fonctionnalités invité
+- Parcours mobile-first en 8 étapes (`360–430 px`, `100dvh`, zones tactiles ≥ 48 px, safe areas iOS/Android)
+- Détection des navigateurs intégrés (WhatsApp, Instagram, Facebook, Messenger, TikTok, LinkedIn) avec ouverture directe dans Safari/Chrome et plan B d'import de fichier (`<input capture>`)
+- Enregistrement audio & vidéo (`MediaRecorder`), VU-mètre (`AnalyserNode`), Wake Lock, gestion des interruptions, sauvegarde locale **IndexedDB** et upload direct vers Supabase Storage (protocole **TUS** en morceaux de 6 Mo pour les vidéos + backoff exponentiel)
+- Identité légère sans compte via `edit_token` (haché SHA-256 côté serveur) pour écouter, remplacer ou supprimer ses propres messages
+- Aperçu de partage Open Graph (`/og-image.png` 1200×630), manifeste PWA (`/manifest.webmanifest`) et page admin **`/qr`** avec export QR code HD (PNG/SVG) et carton imprimable

@@ -16,6 +16,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
+use tower::ServiceExt;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -90,8 +91,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/qr", get_service_html(index_html.clone()))
         .layer(middleware::from_fn_with_state(state.clone(), require_page_auth));
 
-    let public_spa_fallback = get(share::serve_public_spa).with_state(state.clone());
-
     Router::new()
         .route("/api/health", get(health_check))
         .route("/", get(share::serve_public_spa))
@@ -105,9 +104,25 @@ pub fn build_router(state: AppState) -> Router {
         .nest("/api/admin", admin_api)
         .nest("/api/public", public_api)
         .merge(admin_spa)
-        .fallback_service(ServeDir::new(&dist_dir).not_found_service(public_spa_fallback))
+        .fallback(serve_dist_or_public_spa)
         .layer(CompressionLayer::new())
         .with_state(state)
+}
+
+async fn serve_dist_or_public_spa(
+    State(state): State<AppState>,
+    req: axum::http::Request<Body>,
+) -> Result<Response, AppError> {
+    let path = req.uri().path().trim_start_matches('/');
+    if !path.is_empty() && !path.contains("..") {
+        let candidate = state.config.dist_dir.join(path);
+        if candidate.is_file()
+            && let Ok(resp) = ServeDir::new(&state.config.dist_dir).oneshot(req).await
+        {
+            return Ok(resp.into_response());
+        }
+    }
+    share::serve_public_spa(State(state)).await
 }
 
 fn get_service_html(index_html: std::path::PathBuf) -> axum::routing::MethodRouter<AppState> {
