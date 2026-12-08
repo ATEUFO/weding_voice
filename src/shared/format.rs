@@ -339,3 +339,70 @@ pub fn escape_csv_field(value: &str) -> String {
         value.to_string()
     }
 }
+
+/// Nettoie et valide le nom saisi par l'invité (supprime les balises HTML, espaces multiples).
+pub fn sanitize_guest_name(input: &str) -> Result<String, &'static str> {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag && !c.is_control() => cleaned.push(c),
+            _ => {}
+        }
+    }
+    let normalized = cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let char_len = normalized.chars().count();
+    if char_len < 2 {
+        return Err("Dites-nous qui vous êtes (au moins 2 caractères).");
+    }
+    if char_len > 60 {
+        return Err("Votre nom ne doit pas dépasser 60 caractères.");
+    }
+    Ok(normalized)
+}
+
+/// Vérifie la liste blanche stricte des types MIME autorisés pour les messages invités.
+pub fn is_allowed_guest_mime(mime: &str, media_type: crate::shared::models::MediaType) -> bool {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match media_type {
+        crate::shared::models::MediaType::Audio => matches!(
+            base.as_str(),
+            "audio/webm" | "audio/mp4" | "audio/mpeg" | "audio/mp3" | "audio/x-m4a" | "audio/m4a" | "audio/wav" | "audio/ogg"
+        ),
+        crate::shared::models::MediaType::Video => matches!(
+            base.as_str(),
+            "video/webm" | "video/mp4" | "video/quicktime"
+        ),
+    }
+}
+
+pub fn clean_extension_from_mime(mime: &str, media_type: crate::shared::models::MediaType) -> &'static str {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    match (media_type, base.as_str()) {
+        (_, "audio/webm") => "webm",
+        (crate::shared::models::MediaType::Video, "video/webm") => "webm",
+        (_, "audio/mp4" | "audio/x-m4a" | "audio/m4a") => "m4a",
+        (_, "audio/mpeg" | "audio/mp3") => "mp3",
+        (_, "audio/wav") => "wav",
+        (_, "audio/ogg") => "ogg",
+        (_, "video/mp4") => "mp4",
+        (_, "video/quicktime") => "mov",
+        (crate::shared::models::MediaType::Audio, _) => "webm",
+        (crate::shared::models::MediaType::Video, _) => "mp4",
+    }
+}

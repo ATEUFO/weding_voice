@@ -15,9 +15,16 @@ use uuid::Uuid;
 
 use crate::shared::models::{
     ApiErrorBody, BulkMessageRequest, DashboardStats, Guest, GuestCreateRequest, GuestPatchRequest,
-    Message, MessageListResponse, MessagePatchRequest, MessageQuery, WeddingConfig,
-    WeddingConfigPatchRequest, ZipScope,
+    Message, MessageListResponse, MessagePatchRequest, MessageQuery, MyMessagePatchRequest,
+    WeddingConfig, WeddingConfigPatchRequest, ZipScope,
 };
+
+#[derive(Debug, Clone)]
+pub struct SignedUploadTarget {
+    pub signed_upload_url: String,
+    pub tus_endpoint: Option<String>,
+    pub tus_token: Option<String>,
+}
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type MediaByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, AppError>> + Send>>;
@@ -214,4 +221,68 @@ pub trait DataStore: Send + Sync {
     fn read_local_object_path(&self, _storage_path: &str) -> Option<PathBuf> {
         None
     }
+
+    // ---- Méthodes de l'Espace Invité ----
+
+    fn record_link_open<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<i64, AppError>>;
+
+    fn find_guest_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<Option<Guest>, AppError>>;
+
+    fn create_pending_message(
+        &self,
+        msg: Message,
+        edit_token_hash: String,
+        client_ip_hash: String,
+        user_agent: String,
+    ) -> BoxFuture<'_, Result<Message, AppError>>;
+
+    fn create_signed_upload_target<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<SignedUploadTarget, AppError>>;
+
+    fn verify_uploaded_object<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(u64, Option<String>)>, AppError>>;
+
+    fn complete_pending_message<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        actual_size: i64,
+        duration_seconds: i32,
+        waveform_peaks: Option<Vec<f32>>,
+        replace_id: Option<Uuid>,
+        guest_slug: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Message, AppError>>;
+
+    fn list_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Message>, AppError>>;
+
+    fn count_active_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<usize, AppError>>;
+
+    fn patch_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        patch: MyMessagePatchRequest,
+    ) -> BoxFuture<'a, Result<Message, AppError>>;
+
+    fn delete_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<(), AppError>>;
+
+    fn create_public_signed_media_url<'a>(
+        &'a self,
+        storage_path: &'a str,
+        expires_in_secs: i64,
+    ) -> BoxFuture<'a, Result<String, AppError>>;
 }

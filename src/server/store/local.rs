@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use bytes::Bytes;
@@ -11,12 +11,12 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 use crate::server::auth::sign_media_token;
-use crate::server::store::{AppError, BoxFuture, DataStore, MediaByteStream};
+use crate::server::store::{AppError, BoxFuture, DataStore, MediaByteStream, SignedUploadTarget};
 use crate::shared::models::{
-    BulkActionKind, BulkMessageRequest, DashboardStats, DownloadLogEntry, Guest,
-    GuestCreateRequest, GuestPatchRequest, GuestStatus, MediaType, Message, MessageListResponse,
-    MessagePatchRequest, MessageQuery, MessageSort, MessageStatus, ThemeOverrides, WeddingConfig,
-    WeddingConfigPatchRequest, ZipScope,
+    default_suggested_themes, BulkActionKind, BulkMessageRequest, DashboardStats, DownloadLogEntry,
+    Guest, GuestCreateRequest, GuestPatchRequest, GuestStatus, MediaType, Message,
+    MessageListResponse, MessagePatchRequest, MessageQuery, MessageSort, MessageStatus,
+    MyMessagePatchRequest, ThemeOverrides, WeddingConfig, WeddingConfigPatchRequest, ZipScope,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +34,10 @@ struct LocalDb {
     settings: HashMap<String, String>,
     login_attempts: Vec<LoginAttemptRecord>,
     downloads: Vec<DownloadLogEntry>,
+    #[serde(default)]
+    message_edit_tokens: HashMap<Uuid, String>,
+    #[serde(default)]
+    link_opens: HashSet<String>,
 }
 
 impl Default for LocalDb {
@@ -55,6 +59,10 @@ impl Default for LocalDb {
                 max_duration_seconds: 120,
                 surprise_until: None,
                 theme_overrides: ThemeOverrides::default(),
+                suggested_themes: default_suggested_themes(),
+                max_messages_per_guest: 2,
+                public_slug: "amir-et-leslie".to_string(),
+                link_opens_count: 0,
                 created_at: now,
                 updated_at: now,
             },
@@ -63,6 +71,8 @@ impl Default for LocalDb {
             settings: HashMap::new(),
             login_attempts: Vec::new(),
             downloads: Vec::new(),
+            message_edit_tokens: HashMap::new(),
+            link_opens: HashSet::new(),
         }
     }
 }
@@ -388,6 +398,18 @@ impl DataStore for LocalDemoStore {
             if let Some(v) = patch.theme_overrides {
                 db.config.theme_overrides = v;
             }
+            if let Some(v) = patch.suggested_themes {
+                db.config.suggested_themes = v;
+            }
+            if let Some(v) = patch.max_messages_per_guest {
+                db.config.max_messages_per_guest = v.clamp(1, 10);
+            }
+            if let Some(v) = patch.public_slug {
+                let s = crate::shared::format::slugify_ascii(&v).to_ascii_lowercase();
+                if !s.is_empty() {
+                    db.config.public_slug = s;
+                }
+            }
             db.config.updated_at = Utc::now();
             let updated = self.attach_cover_url(db.config.clone());
             self.save_db(&db).await?;
@@ -460,6 +482,7 @@ impl DataStore for LocalDemoStore {
                 trashed_count,
                 guests_total,
                 guests_responded,
+                link_opens_count: db.config.link_opens_count,
                 recent_messages: recent,
             })
         })
@@ -559,7 +582,7 @@ impl DataStore for LocalDemoStore {
                 msg.status = status;
                 msg.trashed_at = match status {
                     MessageStatus::Trashed => Some(Utc::now()),
-                    MessageStatus::Active => None,
+                    MessageStatus::Active | MessageStatus::Pending => None,
                 };
             }
             msg.updated_at = Utc::now();
@@ -835,5 +858,268 @@ impl DataStore for LocalDemoStore {
 
     fn read_local_object_path(&self, storage_path: &str) -> Option<PathBuf> {
         self.safe_object_path(storage_path).ok()
+    }
+
+    fn record_link_open<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<i64, AppError>> {
+        Box::pin(async move {
+            let mut db = self.db.write().await;
+            if db.link_opens.insert(session_id.to_string()) {
+                db.config.link_opens_count += 1;
+                if db.link_opens.len() > 10_000 {
+                    db.link_opens.clear();
+                }
+                self.save_db(&db).await?;
+            }
+            Ok(db.config.link_opens_count)
+        })
+    }
+
+    fn find_guest_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<Option<Guest>, AppError>> {
+        Box::pin(async move {
+            let db = self.db.read().await;
+            Ok(db.guests.iter().find(|g| g.slug == slug).cloned())
+        })
+    }
+
+    fn create_pending_message(
+        &self,
+        msg: Message,
+        edit_token_hash: String,
+        _client_ip_hash: String,
+        _user_agent: String,
+    ) -> BoxFuture<'_, Result<Message, AppError>> {
+        Box::pin(async move {
+            let mut db = self.db.write().await;
+            db.message_edit_tokens.insert(msg.id, edit_token_hash);
+            db.messages.push(msg.clone());
+            self.save_db(&db).await?;
+            Ok(msg)
+        })
+    }
+
+    fn create_signed_upload_target<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<SignedUploadTarget, AppError>> {
+        Box::pin(async move {
+            let token = sign_media_token(storage_path, &self.session_secret, 1800)?;
+            Ok(SignedUploadTarget {
+                signed_upload_url: format!("/api/public/upload/local/{token}"),
+                tus_endpoint: None,
+                tus_token: None,
+            })
+        })
+    }
+
+    fn verify_uploaded_object<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(u64, Option<String>)>, AppError>> {
+        Box::pin(async move {
+            let full_path = self.safe_object_path(storage_path)?;
+            match fs::metadata(&full_path).await {
+                Ok(meta) => Ok(Some((meta.len(), Some(mime_from_path(storage_path))))),
+                Err(_) => Ok(None),
+            }
+        })
+    }
+
+    fn complete_pending_message<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        actual_size: i64,
+        duration_seconds: i32,
+        waveform_peaks: Option<Vec<f32>>,
+        replace_id: Option<Uuid>,
+        guest_slug: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Message, AppError>> {
+        Box::pin(async move {
+            let mut db = self.db.write().await;
+            let owner_ok = db
+                .message_edit_tokens
+                .get(&id)
+                .map(|h| h == edit_token_hash)
+                .unwrap_or(false);
+            if !owner_ok {
+                return Err(AppError::Unauthorized(
+                    "Ce jeton ne permet pas de finaliser ce message.".to_string(),
+                ));
+            }
+
+            let now = Utc::now();
+            let linked_guest_id = guest_slug
+                .and_then(|s| db.guests.iter().find(|g| g.slug == s).map(|g| g.id));
+
+            if let Some(gid) = linked_guest_id
+                && let Some(guest) = db.guests.iter_mut().find(|g| g.id == gid)
+            {
+                guest.status = GuestStatus::Recorded;
+            }
+
+            if let Some(old_id) = replace_id
+                && db
+                    .message_edit_tokens
+                    .get(&old_id)
+                    .map(|h| h == edit_token_hash)
+                    .unwrap_or(false)
+                && let Some(old_msg) = db.messages.iter_mut().find(|m| m.id == old_id)
+            {
+                old_msg.status = MessageStatus::Trashed;
+                old_msg.trashed_at = Some(now);
+                old_msg.replaced_by = Some(id);
+                old_msg.updated_at = now;
+            }
+
+            let msg = db
+                .messages
+                .iter_mut()
+                .find(|m| m.id == id)
+                .ok_or_else(|| AppError::NotFound("Message introuvable.".to_string()))?;
+
+            msg.status = MessageStatus::Active;
+            msg.size_bytes = actual_size;
+            msg.duration_seconds = duration_seconds.max(1);
+            if waveform_peaks.is_some() {
+                msg.waveform_peaks = waveform_peaks;
+            }
+            if msg.guest_id.is_none() {
+                msg.guest_id = linked_guest_id;
+            }
+            msg.updated_at = now;
+
+            let updated = msg.clone();
+            self.save_db(&db).await?;
+            Ok(updated)
+        })
+    }
+
+    fn list_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Message>, AppError>> {
+        Box::pin(async move {
+            let db = self.db.read().await;
+            let mut list: Vec<Message> = db
+                .messages
+                .iter()
+                .filter(|m| {
+                    m.status == MessageStatus::Active
+                        && db
+                            .message_edit_tokens
+                            .get(&m.id)
+                            .map(|h| h == edit_token_hash)
+                            .unwrap_or(false)
+                })
+                .cloned()
+                .collect();
+            list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            Ok(list)
+        })
+    }
+
+    fn count_active_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<usize, AppError>> {
+        Box::pin(async move {
+            let db = self.db.read().await;
+            let count = db
+                .messages
+                .iter()
+                .filter(|m| {
+                    m.status == MessageStatus::Active
+                        && db
+                            .message_edit_tokens
+                            .get(&m.id)
+                            .map(|h| h == edit_token_hash)
+                            .unwrap_or(false)
+                })
+                .count();
+            Ok(count)
+        })
+    }
+
+    fn patch_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        patch: MyMessagePatchRequest,
+    ) -> BoxFuture<'a, Result<Message, AppError>> {
+        Box::pin(async move {
+            let mut db = self.db.write().await;
+            let owner_ok = db
+                .message_edit_tokens
+                .get(&id)
+                .map(|h| h == edit_token_hash)
+                .unwrap_or(false);
+            if !owner_ok {
+                return Err(AppError::Unauthorized(
+                    "Vous ne pouvez modifier que vos propres messages.".to_string(),
+                ));
+            }
+            let msg = db
+                .messages
+                .iter_mut()
+                .find(|m| m.id == id && m.status == MessageStatus::Active)
+                .ok_or_else(|| AppError::NotFound("Message introuvable.".to_string()))?;
+
+            if let Some(name) = patch.guest_name {
+                msg.guest_name = name;
+            }
+            if let Some(rel) = patch.relation {
+                let r = rel.trim().to_string();
+                msg.relation = if r.is_empty() { None } else { Some(r) };
+            }
+            msg.updated_at = Utc::now();
+            let updated = msg.clone();
+            self.save_db(&db).await?;
+            Ok(updated)
+        })
+    }
+
+    fn delete_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<(), AppError>> {
+        Box::pin(async move {
+            let mut db = self.db.write().await;
+            let owner_ok = db
+                .message_edit_tokens
+                .get(&id)
+                .map(|h| h == edit_token_hash)
+                .unwrap_or(false);
+            if !owner_ok {
+                return Err(AppError::Unauthorized(
+                    "Vous ne pouvez supprimer que vos propres messages.".to_string(),
+                ));
+            }
+            let idx = db
+                .messages
+                .iter()
+                .position(|m| m.id == id)
+                .ok_or_else(|| AppError::NotFound("Message introuvable.".to_string()))?;
+            let removed = db.messages.remove(idx);
+            db.message_edit_tokens.remove(&id);
+            self.save_db(&db).await?;
+            if let Ok(path) = self.safe_object_path(&removed.storage_path)
+                && path.exists()
+            {
+                let _ = fs::remove_file(path).await;
+            }
+            Ok(())
+        })
+    }
+
+    fn create_public_signed_media_url<'a>(
+        &'a self,
+        storage_path: &'a str,
+        expires_in_secs: i64,
+    ) -> BoxFuture<'a, Result<String, AppError>> {
+        Box::pin(async move {
+            let token = sign_media_token(storage_path, &self.session_secret, expires_in_secs)?;
+            Ok(format!("/api/public/media/{token}"))
+        })
     }
 }

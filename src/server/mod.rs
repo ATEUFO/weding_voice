@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod config;
 pub mod media_gen;
+pub mod rate_limit;
 pub mod routes;
 pub mod store;
 pub mod zip_stream;

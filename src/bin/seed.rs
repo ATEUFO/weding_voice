@@ -18,7 +18,8 @@ use weding_voice::server::config::ServerConfig;
 use weding_voice::server::media_gen::{generate_demo_video_webm, generate_demo_wav, synthetic_peaks};
 use weding_voice::shared::format::guest_slug_prefix;
 use weding_voice::shared::models::{
-    Guest, GuestStatus, MediaType, Message, MessageStatus, ThemeOverrides, WeddingConfig,
+    default_suggested_themes, Guest, GuestStatus, MediaType, Message, MessageStatus,
+    ThemeOverrides, WeddingConfig,
 };
 
 struct MsgSeed {
@@ -55,6 +56,10 @@ async fn main() {
         max_duration_seconds: 120,
         surprise_until: None,
         theme_overrides: ThemeOverrides::default(),
+        suggested_themes: default_suggested_themes(),
+        max_messages_per_guest: 2,
+        public_slug: "amir-et-leslie".to_string(),
+        link_opens_count: 42,
         created_at: now - Duration::days(30),
         updated_at: now,
     };
@@ -379,8 +384,75 @@ async fn main() {
             listened: item.listened,
             status,
             trashed_at,
+            relation: item.tags.first().map(|s| (*s).to_string()),
+            replaced_by: None,
             created_at,
             updated_at: created_at,
+        });
+    }
+
+    // 2 messages "pending" à nettoyer (> 24h) et 1 message remplacé pour valider la migration 002
+    let nadia_active_id = messages.first().map(|m| m.id);
+    for (p_idx, hours_old) in [30i64, 28i64].into_iter().enumerate() {
+        let pid = deterministic_uuid(&format!("pending-seed-{p_idx}"));
+        let p_created = now - Duration::hours(hours_old);
+        messages.push(Message {
+            id: pid,
+            guest_id: None,
+            guest_name: format!("Upload interrompu {}", p_idx + 1),
+            media_type: MediaType::Audio,
+            storage_path: format!("messages/{pid}.webm"),
+            normalized_path: None,
+            original_mime_type: "audio/webm".to_string(),
+            duration_seconds: 12,
+            size_bytes: 64_000,
+            theme_prompt: Some("Un message libre".to_string()),
+            waveform_peaks: None,
+            is_favorite: false,
+            tags: vec![],
+            private_note: String::new(),
+            listened: false,
+            status: MessageStatus::Pending,
+            trashed_at: None,
+            relation: Some("Ami(e)".to_string()),
+            replaced_by: None,
+            created_at: p_created,
+            updated_at: p_created,
+        });
+    }
+
+    if let Some(target_id) = nadia_active_id {
+        let rid = deterministic_uuid("replaced-seed-nadia-v1");
+        let (wav, peaks) = generate_demo_wav(18, 99);
+        let r_path = format!("messages/{rid}.wav");
+        let r_size = wav.len() as i64;
+        store
+            .upload_object(&r_path, Bytes::from(wav), "audio/wav")
+            .await
+            .expect("Upload version remplacée");
+        let r_created = now - Duration::hours(4);
+        messages.push(Message {
+            id: rid,
+            guest_id: None,
+            guest_name: "Nadia Benali (prise 1)".to_string(),
+            media_type: MediaType::Audio,
+            storage_path: r_path,
+            normalized_path: None,
+            original_mime_type: "audio/wav".to_string(),
+            duration_seconds: 18,
+            size_bytes: r_size,
+            theme_prompt: Some("Un souvenir avec eux".to_string()),
+            waveform_peaks: Some(peaks),
+            is_favorite: false,
+            tags: vec!["famille".to_string()],
+            private_note: "Remplacé par la nouvelle prise de Nadia.".to_string(),
+            listened: true,
+            status: MessageStatus::Trashed,
+            trashed_at: Some(now - Duration::hours(2)),
+            relation: Some("Famille".to_string()),
+            replaced_by: Some(target_id),
+            created_at: r_created,
+            updated_at: now - Duration::hours(2),
         });
     }
 

@@ -11,6 +11,10 @@ pub struct ServerConfig {
     pub admin_pin_hash: Option<String>,
     pub dist_dir: PathBuf,
     pub local_demo_dir: PathBuf,
+    pub max_audio_size_bytes: u64,
+    pub max_video_size_bytes: u64,
+    pub turnstile_site_key: Option<String>,
+    pub turnstile_secret_key: Option<String>,
 }
 
 impl ServerConfig {
@@ -46,6 +50,19 @@ impl ServerConfig {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(".local-demo"));
 
+        let max_audio_size_bytes = std::env::var("MAX_AUDIO_SIZE_BYTES")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(15 * 1024 * 1024);
+
+        let max_video_size_bytes = std::env::var("MAX_VIDEO_SIZE_BYTES")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(150 * 1024 * 1024);
+
+        let turnstile_site_key = non_empty_env("TURNSTILE_SITE_KEY");
+        let turnstile_secret_key = non_empty_env("TURNSTILE_SECRET_KEY");
+
         Self {
             port,
             public_app_url: public_app_url.trim_end_matches('/').to_string(),
@@ -56,6 +73,10 @@ impl ServerConfig {
             admin_pin_hash,
             dist_dir,
             local_demo_dir,
+            max_audio_size_bytes,
+            max_video_size_bytes,
+            turnstile_site_key,
+            turnstile_secret_key,
         }
     }
 

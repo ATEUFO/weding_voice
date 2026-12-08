@@ -247,7 +247,7 @@ pub async fn require_api_auth(
     }
 }
 
-/// Middleware serveur protégeant toutes les pages `/admin` et `/admin/*` (hors `/admin/login`).
+/// Middleware serveur protégeant toutes les pages `/admin`, `/admin/*` (hors `/admin/login`) et `/qr`.
 pub async fn require_page_auth(
     State(state): State<AppState>,
     req: Request<Body>,
@@ -257,7 +257,7 @@ pub async fn require_page_auth(
     if path == "/admin/login" || path == "/admin/login/" {
         return next.run(req).await;
     }
-    if path == "/admin" || path.starts_with("/admin/") {
+    if path == "/admin" || path.starts_with("/admin/") || path == "/qr" || path.starts_with("/qr/") {
         if has_valid_session(req.headers(), &state.config.session_secret) {
             return next.run(req).await;
         }

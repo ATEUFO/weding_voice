@@ -130,6 +130,7 @@ pub async fn list_messages(q: &MessageQuery) -> Result<MessageListResponse, Clie
     let status_val = match q.status.unwrap_or(MessageStatus::Active) {
         MessageStatus::Active => "active",
         MessageStatus::Trashed => "trashed",
+        MessageStatus::Pending => "pending",
     };
     parts.push(format!("status={status_val}"));
     if let Some(ref s) = q.search

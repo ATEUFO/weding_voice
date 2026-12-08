@@ -2,6 +2,8 @@ pub mod auth;
 pub mod config;
 pub mod guests;
 pub mod messages;
+pub mod public;
+pub mod share;
 
 use std::sync::Arc;
 
@@ -9,21 +11,24 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
-use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{get, patch, post};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
+use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::server::auth::{require_api_auth, require_page_auth, verify_media_token};
 use crate::server::config::ServerConfig;
+use crate::server::rate_limit::SlidingRateLimiter;
 use crate::server::store::{AppError, DataStore};
 
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<ServerConfig>,
     pub store: Arc<dyn DataStore>,
+    pub public_rate_limiter: Arc<SlidingRateLimiter>,
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -55,20 +60,53 @@ pub fn build_router(state: AppState) -> Router {
         .route("/config", get(config::get_config).patch(config::patch_config))
         .route("/config/cover", post(config::upload_cover))
         .route("/media/{token}", get(serve_signed_media))
+        .route("/qr.svg", get(share::qr_svg))
+        .route("/qr.png", get(share::qr_png))
         .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), require_api_auth));
 
+    let public_api = Router::new()
+        .route("/config", get(public::get_public_config))
+        .route("/cover", get(public::get_public_cover))
+        .route("/link-open", post(public::record_link_open))
+        .route("/upload/init", post(public::upload_init))
+        .route("/upload/complete", post(public::upload_complete))
+        .route(
+            "/my-message",
+            get(public::get_my_messages)
+                .patch(public::patch_my_message)
+                .delete(public::delete_my_message),
+        )
+        .route(
+            "/upload/local/{token}",
+            put(public::upload_local_signed_object)
+                .layer(DefaultBodyLimit::max(160 * 1024 * 1024)),
+        )
+        .route("/media/{token}", get(public::serve_public_signed_media));
+
     let admin_spa = Router::new()
-        .route("/", get(|| async { Redirect::temporary("/admin") }))
         .route("/admin", get_service_html(index_html.clone()))
         .route("/admin/{*rest}", get_service_html(index_html.clone()))
+        .route("/qr", get_service_html(index_html.clone()))
         .layer(middleware::from_fn_with_state(state.clone(), require_page_auth));
+
+    let public_spa_fallback = get(share::serve_public_spa).with_state(state.clone());
 
     Router::new()
         .route("/api/health", get(health_check))
+        .route("/", get(share::serve_public_spa))
+        .route("/voeux", get(share::serve_public_spa))
+        .route("/voeux/{slug}", get(share::serve_public_spa))
+        .route("/og-image.png", get(share::og_image_png))
+        .route("/manifest.webmanifest", get(share::manifest_webmanifest))
+        .route("/favicon.svg", get(share::favicon_svg))
+        .route("/icon-192.png", get(share::pwa_icon_192))
+        .route("/icon-512.png", get(share::pwa_icon_512))
         .nest("/api/admin", admin_api)
+        .nest("/api/public", public_api)
         .merge(admin_spa)
-        .fallback_service(ServeDir::new(&dist_dir).not_found_service(ServeFile::new(index_html)))
+        .fallback_service(ServeDir::new(&dist_dir).not_found_service(public_spa_fallback))
+        .layer(CompressionLayer::new())
         .with_state(state)
 }
 
@@ -86,6 +124,14 @@ async fn health_check(State(state): State<AppState>) -> Json<serde_json::Value> 
 async fn serve_signed_media(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    serve_signed_media_by_token(state, token, headers).await
+}
+
+pub async fn serve_signed_media_by_token(
+    state: AppState,
+    token: String,
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let storage_path = verify_media_token(&token, &state.config.session_secret)?;

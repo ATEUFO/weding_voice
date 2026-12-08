@@ -1,0 +1,472 @@
+/* ==========================================================================
+   ESPACE INVITÉ — MOBILE-FIRST (360–430 px, 100dvh, safe-areas, zone pouce)
+   Réutilise strictement les tokens de styles/tokens.css
+   ========================================================================== */
+
+.guest-shell {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1.25rem, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(circle at 16% 12%, rgba(201, 139, 123, 0.14), transparent 45%),
+    radial-gradient(circle at 86% 88%, rgba(201, 169, 110, 0.14), transparent 45%),
+    var(--bg);
+}
+
+.guest-container {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+/* Barre supérieure discrète : Retour + 4 points d'étape */
+.guest-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  gap: 0.75rem;
+}
+
+.guest-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 48px;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.guest-back-btn:hover {
+  background: var(--surface-soft);
+  border-color: var(--accent);
+}
+
+.guest-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.guest-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.guest-dot.is-active {
+  background: var(--primary-btn);
+  transform: scale(1.25);
+}
+
+.guest-dot.is-done {
+  background: var(--accent);
+}
+
+/* Zone principale de l'étape */
+.guest-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.15rem;
+  animation: fade-slide-up 0.32s ease both;
+}
+
+/* Écran 1 : photo floutée + unique carte glass autorisée sur l'accueil */
+.guest-cover-backdrop {
+  position: fixed;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(22px) saturate(0.9);
+  transform: scale(1.08);
+  opacity: 0.35;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.guest-welcome-card {
+  position: relative;
+  z-index: 2;
+  border-radius: var(--radius-xl);
+  padding: 2rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.guest-couple-title {
+  font-family: var(--font-script);
+  font-size: clamp(2.85rem, 9vw, 3.8rem);
+  font-weight: 400;
+  line-height: 1.1;
+  margin: 0;
+  color: var(--text);
+}
+
+.guest-h1 {
+  font-family: var(--font-serif);
+  font-size: clamp(1.75rem, 5.5vw, 2.35rem);
+  font-weight: 600;
+  line-height: 1.18;
+  margin: 0;
+  color: var(--text);
+}
+
+.guest-reassure {
+  color: var(--text-muted);
+  font-size: 1rem;
+  margin: 0;
+}
+
+.guest-privacy-note {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  text-align: center;
+  margin: 0.35rem 0 0;
+}
+
+/* Zone du pouce en bas pour le bouton principal */
+.guest-thumb-cta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.5rem;
+}
+
+.guest-btn-xl {
+  min-height: 54px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  border-radius: var(--radius-lg);
+  width: 100%;
+}
+
+/* Champs mobile-safe (16px minimum pour éviter le zoom auto iOS Safari) */
+.guest-input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.75rem 1rem;
+  font-size: 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.guest-input:focus {
+  outline: none;
+  border-color: var(--primary-btn);
+  box-shadow: var(--focus-ring);
+}
+
+/* Pastilles de lien & thèmes (cibles >= 48px) */
+.guest-pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.guest-pill {
+  min-height: 48px;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.guest-pill:hover {
+  border-color: var(--accent);
+  background: var(--surface-soft);
+}
+
+.guest-pill.is-selected {
+  background: var(--primary-btn);
+  color: var(--primary-btn-text);
+  border-color: var(--primary-btn);
+}
+
+/* Grandes cartes de choix Audio / Vidéo */
+.format-choice-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+}
+
+@media (min-width: 520px) {
+  .format-choice-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.format-card {
+  min-height: 118px;
+  padding: 1.25rem;
+  border-radius: var(--radius-xl);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+.format-card:hover {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-soft);
+}
+
+.format-card:active {
+  transform: scale(0.985);
+}
+
+.format-card-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-ink);
+}
+
+/* ==========================================================================
+   ÉCRAN D'ENREGISTREMENT (FOND STRICTEMENT OPAQUE, ZÉRO GLASSMORPHISM)
+   ========================================================================== */
+.record-stage {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 1.5rem 1.25rem;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+  text-align: center;
+}
+
+.record-countdown-badge {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  border: 2px solid var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 3.4rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.record-timer {
+  font-family: var(--font-serif);
+  font-size: clamp(2.1rem, 7vw, 2.9rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.record-btn-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+}
+
+.record-main-btn {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 4px solid var(--surface-soft);
+  background: var(--primary-btn);
+  color: var(--primary-btn-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(168, 104, 88, 0.35);
+  transition: transform 0.16s ease, background-color 0.18s ease;
+}
+
+.record-main-btn.is-recording {
+  background: var(--danger);
+  color: #FFFFFF;
+  animation: record-breathe 1.6s ease-in-out infinite;
+}
+
+.record-vu-meter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+}
+
+.record-vu-bar {
+  width: 5px;
+  border-radius: 99px;
+  background: var(--primary);
+  transition: height 0.08s ease;
+}
+
+.video-preview-frame {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: #14121F;
+  aspect-ratio: 4 / 3;
+  border: 2px solid var(--border-accent);
+}
+
+.video-preview-el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.video-preview-el.is-mirrored {
+  transform: scaleX(-1);
+}
+
+.video-guide-box {
+  position: absolute;
+  inset: 10%;
+  border: 1px dashed rgba(244, 237, 228, 0.45);
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.theme-reminder-pill {
+  background: var(--surface-soft);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.9rem;
+  font-size: 0.92rem;
+  color: var(--text);
+  width: 100%;
+  text-align: left;
+}
+
+/* Mode paysage vidéo compact */
+@media (orientation: landscape) and (max-height: 540px) {
+  .video-preview-frame {
+    aspect-ratio: 16 / 9;
+    max-height: 48dvh;
+  }
+}
+
+/* Remerciement doux */
+.thank-you-hearts {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+  font-size: 1.6rem;
+  color: var(--primary);
+  animation: fade-slide-up 0.45s ease both;
+}
+
+.honeypot-field {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes record-breathe {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(181, 82, 74, 0.35);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 14px rgba(181, 82, 74, 0);
+  }
+}
+
+/* ==========================================================================
+   CARTE QR IMPRIMABLE (/qr)
+   ========================================================================== */
+.qr-print-card {
+  max-width: 520px;
+  margin: 0 auto;
+  background: #FAF6F0;
+  color: #2B2420;
+  border: 2px solid #C9A96E;
+  border-radius: 24px;
+  padding: 2.25rem 1.75rem;
+  text-align: center;
+  box-shadow: var(--shadow-soft);
+}
+
+.qr-print-inner {
+  border: 1px solid rgba(201, 169, 110, 0.45);
+  border-radius: 18px;
+  padding: 1.5rem 1.25rem;
+  background: #FFFFFF;
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .mobile-bottom-nav,
+  .player-dock,
+  .toast-stack,
+  .no-print {
+    display: none !important;
+  }
+
+  .admin-shell {
+    display: block !important;
+  }
+
+  .main-column,
+  .page-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .qr-print-card {
+    box-shadow: none !important;
+    margin: 1cm auto !important;
+  }
+}

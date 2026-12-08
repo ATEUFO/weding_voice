@@ -12,6 +12,7 @@ pub enum MediaType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageStatus {
+    Pending,
     Active,
     Trashed,
 }
@@ -70,6 +71,25 @@ impl Default for ThemeOverrides {
     }
 }
 
+pub fn default_suggested_themes() -> Vec<String> {
+    vec![
+        "Un souvenir avec eux".to_string(),
+        "Un conseil pour leur couple".to_string(),
+        "Ce que j'aime chez Amir".to_string(),
+        "Ce que j'aime chez Leslie".to_string(),
+        "Un vœu pour leur avenir".to_string(),
+        "Un message libre".to_string(),
+    ]
+}
+
+fn default_max_messages_per_guest() -> i32 {
+    2
+}
+
+fn default_public_slug() -> String {
+    "amir-et-leslie".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct WeddingConfig {
     pub id: Uuid,
@@ -86,6 +106,14 @@ pub struct WeddingConfig {
     pub surprise_until: Option<DateTime<Utc>>,
     #[serde(default)]
     pub theme_overrides: ThemeOverrides,
+    #[serde(default = "default_suggested_themes")]
+    pub suggested_themes: Vec<String>,
+    #[serde(default = "default_max_messages_per_guest")]
+    pub max_messages_per_guest: i32,
+    #[serde(default = "default_public_slug")]
+    pub public_slug: String,
+    #[serde(default)]
+    pub link_opens_count: i64,
     pub created_at: DateTime<Utc>,
     #[serde(default = "Utc::now")]
     pub updated_at: DateTime<Utc>,
@@ -124,6 +152,10 @@ pub struct Message {
     pub listened: bool,
     pub status: MessageStatus,
     pub trashed_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub relation: Option<String>,
+    #[serde(default)]
+    pub replaced_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -156,6 +188,8 @@ pub struct DashboardStats {
     pub trashed_count: i64,
     pub guests_total: i64,
     pub guests_responded: i64,
+    #[serde(default)]
+    pub link_opens_count: i64,
     pub recent_messages: Vec<Message>,
 }
 
@@ -324,6 +358,9 @@ pub struct WeddingConfigPatchRequest {
     pub max_duration_seconds: Option<i32>,
     pub surprise_until: Option<Option<DateTime<Utc>>>,
     pub theme_overrides: Option<ThemeOverrides>,
+    pub suggested_themes: Option<Vec<String>>,
+    pub max_messages_per_guest: Option<i32>,
+    pub public_slug: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,4 +383,126 @@ pub struct DownloadLogEntry {
     pub audio_only: bool,
     pub item_count: i32,
     pub created_at: DateTime<Utc>,
+}
+
+// ============================================================================
+// DTOs de l'Espace Invité (routes publiques)
+// ============================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollectionState {
+    BeforeOpen,
+    Open,
+    Closed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PublicConfigResponse {
+    pub partner_one: String,
+    pub partner_two: String,
+    pub wedding_date: DateTime<Utc>,
+    pub has_cover_image: bool,
+    pub cover_url: Option<String>,
+    pub welcome_message: String,
+    pub opens_at: Option<DateTime<Utc>>,
+    pub closes_at: Option<DateTime<Utc>>,
+    pub collection_state: CollectionState,
+    pub max_duration_seconds: i32,
+    pub suggested_themes: Vec<String>,
+    pub max_messages_per_guest: i32,
+    pub max_audio_size_bytes: u64,
+    pub max_video_size_bytes: u64,
+    pub public_slug: String,
+    pub theme_overrides: ThemeOverrides,
+    pub turnstile_site_key: Option<String>,
+    pub guest_name_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkOpenRequest {
+    pub session_id: String,
+    #[serde(default)]
+    pub guest_slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkOpenResponse {
+    pub ok: bool,
+    pub link_opens_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadInitRequest {
+    pub guest_name: String,
+    #[serde(default)]
+    pub relation: Option<String>,
+    pub media_type: MediaType,
+    pub original_mime_type: String,
+    pub size_bytes: i64,
+    pub duration_seconds: i32,
+    #[serde(default)]
+    pub theme_prompt: Option<String>,
+    #[serde(default)]
+    pub edit_token: Option<String>,
+    #[serde(default)]
+    pub replace_message_id: Option<Uuid>,
+    #[serde(default)]
+    pub guest_slug: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>, // honeypot invisible
+    #[serde(default)]
+    pub turnstile_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadInitResponse {
+    pub message_id: Uuid,
+    pub edit_token: String,
+    pub storage_path: String,
+    pub signed_upload_url: String,
+    pub tus_endpoint: Option<String>,
+    pub tus_token: Option<String>,
+    pub chunk_size_bytes: usize,
+    pub bucket_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadCompleteRequest {
+    pub message_id: Uuid,
+    pub edit_token: String,
+    pub duration_seconds: i32,
+    #[serde(default)]
+    pub waveform_peaks: Option<Vec<f32>>,
+    #[serde(default)]
+    pub replace_message_id: Option<Uuid>,
+    #[serde(default)]
+    pub guest_slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadCompleteResponse {
+    pub message: Message,
+    pub signed_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GuestMessageItem {
+    pub message: Message,
+    pub signed_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyMessagesResponse {
+    pub items: Vec<GuestMessageItem>,
+    pub max_messages_per_guest: i32,
+    pub collection_state: CollectionState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyMessagePatchRequest {
+    #[serde(default)]
+    pub guest_name: Option<String>,
+    #[serde(default)]
+    pub relation: Option<String>,
 }

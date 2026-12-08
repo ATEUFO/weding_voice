@@ -8,7 +8,8 @@ use wasm_bindgen::JsCast;
 
 use crate::client::api;
 use crate::client::components::icons::{
-    IconHome, IconLogOut, IconMail, IconMoon, IconSettings, IconSun, IconTrash, IconUsers, IconX,
+    IconHome, IconLogOut, IconMail, IconMoon, IconQrCode, IconSettings, IconSun, IconTrash,
+    IconUsers, IconX,
 };
 use crate::client::components::player_bar::PlayerDock;
 use crate::client::state::player::PlayerState;
@@ -200,6 +201,10 @@ pub fn AdminShell(children: Children) -> impl IntoView {
                         <A href="/admin/invites" attr:class=move || if is_active("/admin/invites") { "nav-link is-active" } else { "nav-link" }>
                             <IconUsers />
                             <span>"Invités"</span>
+                        </A>
+                        <A href="/qr" attr:class=move || if is_active("/qr") { "nav-link is-active" } else { "nav-link" }>
+                            <IconQrCode />
+                            <span>"QR & Partage"</span>
                         </A>
                         <A href="/admin/corbeille" attr:class=move || if is_active("/admin/corbeille") { "nav-link is-active" } else { "nav-link" }>
                             <IconTrash />

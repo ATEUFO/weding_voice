@@ -171,6 +171,11 @@ pub fn DashboardPage() -> impl IntoView {
                                     accent=true
                                 />
                                 <StatCard
+                                    label="Ouvertures du lien"
+                                    value=st.link_opens_count.to_string()
+                                    hint="Visites uniques sur le lien invité".to_string()
+                                />
+                                <StatCard
                                     label="Durée totale"
                                     value=format_duration_hms(st.total_duration_seconds)
                                     hint="Temps cumulé pour le montage".to_string()

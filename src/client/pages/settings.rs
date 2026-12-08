@@ -47,6 +47,8 @@ pub fn SettingsPage() -> impl IntoView {
     let opens_at = RwSignal::new(String::new());
     let closes_at = RwSignal::new(String::new());
     let max_duration = RwSignal::new("120".to_string());
+    let max_per_guest = RwSignal::new("2".to_string());
+    let public_slug = RwSignal::new("amir-et-leslie".to_string());
     let cover_signed_url = RwSignal::new(Option::<String>::None);
 
     let surprise_enabled = RwSignal::new(false);
@@ -67,6 +69,8 @@ pub fn SettingsPage() -> impl IntoView {
                     opens_at.set(date_to_input(cfg.opens_at));
                     closes_at.set(date_to_input(cfg.closes_at));
                     max_duration.set(cfg.max_duration_seconds.to_string());
+                    max_per_guest.set(cfg.max_messages_per_guest.to_string());
+                    public_slug.set(cfg.public_slug);
                     cover_signed_url.set(cfg.cover_signed_url);
                     if let Some(su) = cfg.surprise_until {
                         surprise_enabled.set(true);
@@ -94,6 +98,12 @@ pub fn SettingsPage() -> impl IntoView {
             None
         };
 
+        let max_g = max_per_guest
+            .get_untracked()
+            .parse::<i32>()
+            .unwrap_or(2)
+            .clamp(1, 10);
+
         let patch = WeddingConfigPatchRequest {
             partner_one: Some(partner_one.get_untracked()),
             partner_two: Some(partner_two.get_untracked()),
@@ -107,6 +117,9 @@ pub fn SettingsPage() -> impl IntoView {
                 mode: theme.mode.get_untracked(),
                 palette: theme.palette.get_untracked(),
             }),
+            suggested_themes: None,
+            max_messages_per_guest: Some(max_g),
+            public_slug: Some(public_slug.get_untracked()),
         };
 
         spawn_local(async move {
@@ -183,6 +196,9 @@ pub fn SettingsPage() -> impl IntoView {
                 mode: theme.mode.get_untracked(),
                 palette: theme.palette.get_untracked(),
             }),
+            suggested_themes: None,
+            max_messages_per_guest: None,
+            public_slug: None,
         };
         spawn_local(async move {
             let _ = api::patch_config(patch).await;
@@ -275,6 +291,17 @@ pub fn SettingsPage() -> impl IntoView {
                             <div>
                                 <label for="closes-input" style="display:block;font-weight:600;margin-bottom:0.3rem;">"Fermeture collecte"</label>
                                 <input id="closes-input" type="date" class="input" prop:value=move || closes_at.get() on:input=move |ev| closes_at.set(event_target_value(&ev)) />
+                            </div>
+                        </div>
+
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+                            <div>
+                                <label for="slug-input" style="display:block;font-weight:600;margin-bottom:0.3rem;">"URL courte publique"</label>
+                                <input id="slug-input" type="text" class="input" placeholder="amir-et-leslie" prop:value=move || public_slug.get() on:input=move |ev| public_slug.set(event_target_value(&ev)) />
+                            </div>
+                            <div>
+                                <label for="maxguest-input" style="display:block;font-weight:600;margin-bottom:0.3rem;">"Vœux max / appareil"</label>
+                                <input id="maxguest-input" type="number" min="1" max="10" class="input" prop:value=move || max_per_guest.get() on:input=move |ev| max_per_guest.set(event_target_value(&ev)) />
                             </div>
                         </div>
 

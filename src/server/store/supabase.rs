@@ -8,12 +8,12 @@ use reqwest::Client;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::server::store::{AppError, BoxFuture, DataStore, MediaByteStream};
+use crate::server::store::{AppError, BoxFuture, DataStore, MediaByteStream, SignedUploadTarget};
 use crate::shared::format::percent_encode_component;
 use crate::shared::models::{
     BulkActionKind, BulkMessageRequest, DashboardStats, Guest, GuestCreateRequest,
     GuestPatchRequest, GuestStatus, Message, MessageListResponse, MessagePatchRequest,
-    MessageQuery, MessageSort, MessageStatus, ThemeOverrides, WeddingConfig,
+    MessageQuery, MessageSort, MessageStatus, MyMessagePatchRequest, ThemeOverrides, WeddingConfig,
     WeddingConfigPatchRequest, ZipScope,
 };
 
@@ -330,6 +330,18 @@ impl DataStore for SupabaseStore {
             if let Some(v) = patch.theme_overrides {
                 body.insert("theme_overrides".into(), json!(v));
             }
+            if let Some(v) = patch.suggested_themes {
+                body.insert("suggested_themes".into(), json!(v));
+            }
+            if let Some(v) = patch.max_messages_per_guest {
+                body.insert("max_messages_per_guest".into(), json!(v.clamp(1, 10)));
+            }
+            if let Some(v) = patch.public_slug {
+                let s = crate::shared::format::slugify_ascii(&v).to_ascii_lowercase();
+                if !s.is_empty() {
+                    body.insert("public_slug".into(), json!(s));
+                }
+            }
 
             let url = format!("{}?id=eq.{}", self.rest_url("wedding_config"), current.id);
             let resp = self
@@ -406,6 +418,7 @@ impl DataStore for SupabaseStore {
             let status_str = match query.status.unwrap_or(MessageStatus::Active) {
                 MessageStatus::Active => "active",
                 MessageStatus::Trashed => "trashed",
+                MessageStatus::Pending => "pending",
             };
             let mut params = vec![
                 ("select".to_string(), "*".to_string()),
@@ -589,7 +602,7 @@ impl DataStore for SupabaseStore {
                 body.insert("status".into(), json!(status));
                 let trashed_at = match status {
                     MessageStatus::Trashed => Some(Utc::now()),
-                    MessageStatus::Active => None,
+                    MessageStatus::Active | MessageStatus::Pending => None,
                 };
                 body.insert("trashed_at".into(), json!(trashed_at));
             }
@@ -1028,6 +1041,10 @@ impl DataStore for SupabaseStore {
                     "max_duration_seconds": config.max_duration_seconds,
                     "surprise_until": config.surprise_until,
                     "theme_overrides": config.theme_overrides,
+                    "suggested_themes": config.suggested_themes,
+                    "max_messages_per_guest": config.max_messages_per_guest,
+                    "public_slug": config.public_slug,
+                    "link_opens_count": config.link_opens_count,
                 }))
                 .send()
                 .await
@@ -1062,5 +1079,392 @@ impl DataStore for SupabaseStore {
 
             Ok(())
         })
+    }
+
+    fn record_link_open<'a>(&'a self, session_id: &'a str) -> BoxFuture<'a, Result<i64, AppError>> {
+        Box::pin(async move {
+            let url = self.rest_url("rpc/record_public_link_open");
+            let resp = self
+                .client
+                .post(&url)
+                .json(&json!({ "p_session_id": session_id }))
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("RPC link_open : {e}")))?;
+            let resp = Self::check_status(resp, "record_link_open").await?;
+            let count: i64 = resp.json().await.unwrap_or(0);
+            Ok(count)
+        })
+    }
+
+    fn find_guest_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<Option<Guest>, AppError>> {
+        Box::pin(async move {
+            let url = format!(
+                "{}?slug=eq.{}&select=*&limit=1",
+                self.rest_url("guests"),
+                percent_encode_component(slug)
+            );
+            let resp = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Recherche invité par slug : {e}")))?;
+            let resp = Self::check_status(resp, "find_guest_by_slug").await?;
+            let mut rows: Vec<Guest> = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON find_guest_by_slug : {e}")))?;
+            Ok(rows.pop())
+        })
+    }
+
+    fn create_pending_message(
+        &self,
+        msg: Message,
+        edit_token_hash: String,
+        client_ip_hash: String,
+        user_agent: String,
+    ) -> BoxFuture<'_, Result<Message, AppError>> {
+        Box::pin(async move {
+            let resp = self
+                .client
+                .post(&self.rest_url("messages"))
+                .header("Prefer", "return=representation")
+                .json(&json!({
+                    "id": msg.id,
+                    "guest_id": msg.guest_id,
+                    "guest_name": msg.guest_name,
+                    "media_type": msg.media_type,
+                    "storage_path": msg.storage_path,
+                    "original_mime_type": msg.original_mime_type,
+                    "duration_seconds": msg.duration_seconds,
+                    "size_bytes": msg.size_bytes,
+                    "theme_prompt": msg.theme_prompt,
+                    "is_favorite": false,
+                    "tags": msg.tags,
+                    "private_note": "",
+                    "listened": false,
+                    "status": "pending",
+                    "relation": msg.relation,
+                    "edit_token_hash": edit_token_hash,
+                    "client_ip_hash": client_ip_hash,
+                    "user_agent": user_agent,
+                }))
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Création message pending : {e}")))?;
+            let resp = Self::check_status(resp, "create_pending_message").await?;
+            let mut rows: Vec<Message> = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON pending message : {e}")))?;
+            rows.pop()
+                .ok_or_else(|| AppError::Internal("Échec création message pending.".to_string()))
+        })
+    }
+
+    fn create_signed_upload_target<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<SignedUploadTarget, AppError>> {
+        Box::pin(async move {
+            let encoded = encode_storage_path(storage_path);
+            let url = self.storage_url(&format!("object/upload/sign/voeux/{encoded}"));
+            let resp = self
+                .client
+                .post(&url)
+                .json(&json!({}))
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("URL d'upload signée Storage : {e}")))?;
+            let resp = Self::check_status(resp, "create_signed_upload_target").await?;
+            let val: Value = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON upload sign : {e}")))?;
+
+            let raw_url = val
+                .get("url")
+                .or_else(|| val.get("signedUrl"))
+                .or_else(|| val.get("signedURL"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| AppError::Internal("URL d'upload signée absente de la réponse.".to_string()))?;
+
+            let signed_upload_url = if raw_url.starts_with("http") {
+                raw_url.to_string()
+            } else if raw_url.starts_with("/storage/v1") {
+                format!("{}{}", self.base_url, raw_url)
+            } else {
+                format!("{}/storage/v1{}", self.base_url, raw_url)
+            };
+
+            let tus_token = val
+                .get("token")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .or_else(|| {
+                    signed_upload_url
+                        .split("token=")
+                        .nth(1)
+                        .map(|s| s.split('&').next().unwrap_or("").to_string())
+                        .filter(|s| !s.is_empty())
+                });
+
+            Ok(SignedUploadTarget {
+                signed_upload_url,
+                tus_endpoint: Some(format!("{}/storage/v1/upload/resumable/sign", self.base_url)),
+                tus_token,
+            })
+        })
+    }
+
+    fn verify_uploaded_object<'a>(
+        &'a self,
+        storage_path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<(u64, Option<String>)>, AppError>> {
+        Box::pin(async move {
+            let encoded = encode_storage_path(storage_path);
+            let url = self.storage_url(&format!("object/authenticated/voeux/{encoded}"));
+            let resp = self
+                .client
+                .get(&url)
+                .header("Range", "bytes=0-0")
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Vérification objet Storage : {e}")))?;
+
+            if resp.status().as_u16() == 404 || resp.status().as_u16() == 400 {
+                return Ok(None);
+            }
+            if !resp.status().is_success() {
+                return Ok(None);
+            }
+
+            let mime = resp
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
+
+            let total_size = resp
+                .headers()
+                .get("content-range")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|cr| cr.split('/').nth(1))
+                .and_then(|s| s.parse::<u64>().ok())
+                .or_else(|| resp.content_length())
+                .unwrap_or(0);
+
+            Ok(Some((total_size, mime)))
+        })
+    }
+
+    fn complete_pending_message<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        actual_size: i64,
+        duration_seconds: i32,
+        waveform_peaks: Option<Vec<f32>>,
+        replace_id: Option<Uuid>,
+        guest_slug: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<Message, AppError>> {
+        Box::pin(async move {
+            let linked_guest_id = if let Some(slug) = guest_slug {
+                self.find_guest_by_slug(slug).await?.map(|g| g.id)
+            } else {
+                None
+            };
+
+            if let Some(gid) = linked_guest_id {
+                let _ = self
+                    .patch_guest(
+                        gid,
+                        GuestPatchRequest {
+                            name: None,
+                            email: None,
+                            phone: None,
+                            status: Some(GuestStatus::Recorded),
+                        },
+                    )
+                    .await;
+            }
+
+            let mut body = serde_json::Map::new();
+            body.insert("status".into(), json!("active"));
+            body.insert("size_bytes".into(), json!(actual_size));
+            body.insert("duration_seconds".into(), json!(duration_seconds.max(1)));
+            if let Some(peaks) = waveform_peaks {
+                body.insert("waveform_peaks".into(), json!(peaks));
+            }
+            if let Some(gid) = linked_guest_id {
+                body.insert("guest_id".into(), json!(gid));
+            }
+
+            let url = format!(
+                "{}?id=eq.{}&edit_token_hash=eq.{}",
+                self.rest_url("messages"),
+                id,
+                percent_encode_component(edit_token_hash)
+            );
+            let resp = self
+                .client
+                .patch(&url)
+                .header("Prefer", "return=representation")
+                .json(&Value::Object(body))
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Activation message : {e}")))?;
+            let resp = Self::check_status(resp, "complete_pending_message").await?;
+            let mut rows: Vec<Message> = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON complete_pending : {e}")))?;
+            let updated = rows
+                .pop()
+                .ok_or_else(|| AppError::Unauthorized("Jeton ou message invalide.".to_string()))?;
+
+            if let Some(old_id) = replace_id {
+                let rep_url = format!(
+                    "{}?id=eq.{}&edit_token_hash=eq.{}",
+                    self.rest_url("messages"),
+                    old_id,
+                    percent_encode_component(edit_token_hash)
+                );
+                let _ = self
+                    .client
+                    .patch(&rep_url)
+                    .json(&json!({
+                        "status": "trashed",
+                        "trashed_at": Utc::now(),
+                        "replaced_by": id,
+                    }))
+                    .send()
+                    .await;
+            }
+
+            Ok(updated)
+        })
+    }
+
+    fn list_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Message>, AppError>> {
+        Box::pin(async move {
+            let url = format!(
+                "{}?edit_token_hash=eq.{}&status=eq.active&select=*&order=created_at.desc",
+                self.rest_url("messages"),
+                percent_encode_component(edit_token_hash)
+            );
+            let resp = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Lecture messages invité : {e}")))?;
+            let resp = Self::check_status(resp, "list_messages_by_edit_token").await?;
+            let rows: Vec<Message> = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON my-message : {e}")))?;
+            Ok(rows)
+        })
+    }
+
+    fn count_active_messages_by_edit_token<'a>(
+        &'a self,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<usize, AppError>> {
+        Box::pin(async move {
+            Ok(self.list_messages_by_edit_token(edit_token_hash).await?.len())
+        })
+    }
+
+    fn patch_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+        patch: MyMessagePatchRequest,
+    ) -> BoxFuture<'a, Result<Message, AppError>> {
+        Box::pin(async move {
+            let mut body = serde_json::Map::new();
+            if let Some(name) = patch.guest_name {
+                body.insert("guest_name".into(), json!(name));
+            }
+            if let Some(rel) = patch.relation {
+                let t = rel.trim().to_string();
+                body.insert("relation".into(), if t.is_empty() { Value::Null } else { json!(t) });
+            }
+            let url = format!(
+                "{}?id=eq.{}&edit_token_hash=eq.{}&status=eq.active",
+                self.rest_url("messages"),
+                id,
+                percent_encode_component(edit_token_hash)
+            );
+            let resp = self
+                .client
+                .patch(&url)
+                .header("Prefer", "return=representation")
+                .json(&Value::Object(body))
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Modification message invité : {e}")))?;
+            let resp = Self::check_status(resp, "patch_message_by_edit_token").await?;
+            let mut rows: Vec<Message> = resp
+                .json()
+                .await
+                .map_err(|e| AppError::Internal(format!("JSON patch my-message : {e}")))?;
+            rows.pop()
+                .ok_or_else(|| AppError::Unauthorized("Impossible de modifier ce message.".to_string()))
+        })
+    }
+
+    fn delete_message_by_edit_token<'a>(
+        &'a self,
+        id: Uuid,
+        edit_token_hash: &'a str,
+    ) -> BoxFuture<'a, Result<(), AppError>> {
+        Box::pin(async move {
+            let url = format!(
+                "{}?id=eq.{}&edit_token_hash=eq.{}&select=storage_path",
+                self.rest_url("messages"),
+                id,
+                percent_encode_component(edit_token_hash)
+            );
+            let resp = self
+                .client
+                .delete(&url)
+                .header("Prefer", "return=representation")
+                .send()
+                .await
+                .map_err(|e| AppError::Internal(format!("Suppression message invité : {e}")))?;
+            let resp = Self::check_status(resp, "delete_message_by_edit_token").await?;
+            let rows: Vec<Value> = resp.json().await.unwrap_or_default();
+            let Some(first) = rows.first() else {
+                return Err(AppError::Unauthorized(
+                    "Vous ne pouvez supprimer que vos propres messages.".to_string(),
+                ));
+            };
+            if let Some(path) = first.get("storage_path").and_then(|v| v.as_str()) {
+                let del_url = self.storage_url("object/voeux");
+                let _ = self
+                    .client
+                    .delete(&del_url)
+                    .json(&json!({ "prefixes": [path] }))
+                    .send()
+                    .await;
+            }
+            Ok(())
+        })
+    }
+
+    fn create_public_signed_media_url<'a>(
+        &'a self,
+        storage_path: &'a str,
+        expires_in_secs: i64,
+    ) -> BoxFuture<'a, Result<String, AppError>> {
+        self.create_signed_media_url(storage_path, expires_in_secs)
     }
 }
