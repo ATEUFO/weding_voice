@@ -1,0 +1,174 @@
+/* ==========================================================================
+   DESIGN SYSTEM "CARNET DE VŒUX" — AMIR & LESLIE
+   Variables CSS sur :root (facilement personnalisables) + palettes + mode sombre
+   ========================================================================== */
+
+:root {
+  /* Palette par défaut : Ivoire & Rose (Mode Clair) */
+  --bg: #FAF6F0;
+  --surface: #FFFFFF;
+  --surface-soft: #F3ECE2;
+  --text: #2B2420;
+  --text-muted: #6C5E54;
+  --primary: #C98B7B;
+  --primary-hover: #B87666;
+  --primary-btn: #A86858;
+  --primary-btn-hover: #945647;
+  --primary-btn-text: #FFFFFF;
+  --primary-ink: #8E5042;
+  --accent: #C9A96E;
+  --accent-ink: #7D6231;
+  --success: #9CAF88;
+  --success-ink: #465B36;
+  --danger: #B5524A;
+  --border: #E8DED2;
+  --border-accent: rgba(201, 169, 110, 0.36);
+
+  /* Ombres diffuses chaudes */
+  --shadow-soft: 0 8px 30px rgba(43, 36, 32, 0.055);
+  --shadow-card: 0 4px 18px rgba(43, 36, 32, 0.045);
+  --shadow-float: 0 18px 46px rgba(43, 36, 32, 0.12);
+
+  /* Glassmorphism contrôlé (carte PIN, lecteur bas, modales, barre sélection) */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-fallback: rgba(255, 255, 255, 0.96);
+  --glass-border: rgba(201, 169, 110, 0.34);
+
+  /* Rayons généreux */
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* Typographie */
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-script: "Allura", cursive;
+
+  /* Anneau de focus accessible */
+  --focus-ring: 0 0 0 3px rgba(201, 139, 123, 0.35), 0 0 0 1px var(--accent);
+
+  color-scheme: light;
+}
+
+/* Mode Sombre — Bleu Nuit */
+:root[data-theme="dark"] {
+  --bg: #14121F;
+  --surface: #1D1A2B;
+  --surface-soft: #26223A;
+  --text: #F4EDE4;
+  --text-muted: #B4ABC0;
+  --primary: #D89C8C;
+  --primary-hover: #E3AE9F;
+  --primary-btn: #D89C8C;
+  --primary-btn-hover: #E3AE9F;
+  --primary-btn-text: #14121F;
+  --primary-ink: #E6B3A5;
+  --accent: #D8BA82;
+  --accent-ink: #E5CD9F;
+  --success: #A9BD95;
+  --success-ink: #B7CCA2;
+  --danger: #E07D75;
+  --border: #322D45;
+  --border-accent: rgba(216, 186, 130, 0.32);
+
+  --shadow-soft: 0 12px 34px rgba(8, 6, 16, 0.42);
+  --shadow-card: 0 6px 20px rgba(8, 6, 16, 0.32);
+  --shadow-float: 0 22px 54px rgba(4, 3, 10, 0.58);
+
+  --glass-bg: rgba(29, 26, 43, 0.68);
+  --glass-fallback: rgba(29, 26, 43, 0.96);
+  --glass-border: rgba(216, 186, 130, 0.28);
+
+  --focus-ring: 0 0 0 3px rgba(216, 186, 130, 0.35), 0 0 0 1px var(--primary);
+
+  color-scheme: dark;
+}
+
+/* Palette alternative 2 : Sauge & Champagne */
+:root[data-palette="sauge-champagne"] {
+  --bg: #F6F7F2;
+  --surface: #FFFFFF;
+  --surface-soft: #EBF0E6;
+  --text: #222922;
+  --text-muted: #5C675B;
+  --primary: #7E9677;
+  --primary-hover: #6B8364;
+  --primary-btn: #5D7457;
+  --primary-btn-hover: #4E6349;
+  --primary-btn-text: #FFFFFF;
+  --primary-ink: #4B6146;
+  --accent: #C5A668;
+  --accent-ink: #7A612E;
+  --border: #DDE3D6;
+  --border-accent: rgba(197, 166, 104, 0.38);
+}
+
+:root[data-theme="dark"][data-palette="sauge-champagne"] {
+  --bg: #121815;
+  --surface: #1A231E;
+  --surface-soft: #232F28;
+  --text: #EFF3EC;
+  --text-muted: #A4B2A5;
+  --primary: #9BB394;
+  --primary-hover: #AEC4A7;
+  --primary-btn: #9BB394;
+  --primary-btn-hover: #AEC4A7;
+  --primary-btn-text: #121815;
+  --primary-ink: #B3C9AC;
+  --accent: #D7BA7F;
+  --accent-ink: #E5CD9D;
+  --border: #2E3C34;
+  --glass-bg: rgba(26, 35, 30, 0.68);
+  --glass-fallback: rgba(26, 35, 30, 0.96);
+}
+
+/* Palette alternative 3 : Nuit & Or doux */
+:root[data-palette="nuit-or"] {
+  --bg: #F5F2EE;
+  --surface: #FFFFFF;
+  --surface-soft: #EAE4DC;
+  --text: #22202A;
+  --text-muted: #625C6C;
+  --primary: #B59563;
+  --primary-hover: #9F8050;
+  --primary-btn: #8A6D3F;
+  --primary-btn-hover: #755C34;
+  --primary-btn-text: #FFFFFF;
+  --primary-ink: #735A32;
+  --accent: #C9A96E;
+  --border: #E2DBD0;
+}
+
+:root[data-theme="dark"][data-palette="nuit-or"] {
+  --bg: #111019;
+  --surface: #191724;
+  --surface-soft: #232033;
+  --text: #F5EFE4;
+  --text-muted: #ACA4B8;
+  --primary: #D8BA82;
+  --primary-hover: #E5CB97;
+  --primary-btn: #D8BA82;
+  --primary-btn-hover: #E5CB97;
+  --primary-btn-text: #111019;
+  --primary-ink: #E6CD9D;
+  --accent: #E2C690;
+  --border: #312D44;
+  --glass-bg: rgba(25, 23, 36, 0.68);
+  --glass-fallback: rgba(25, 23, 36, 0.96);
+}
+
+/* Surface Glassmorphism (exclusivement PIN, lecteur fixe, modales et barre sélection) */
+.glass-surface {
+  background: var(--glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-float);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-surface {
+    background: var(--glass-fallback);
+  }
+}

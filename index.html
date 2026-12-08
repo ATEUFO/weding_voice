@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light" data-palette="ivoire-rose">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Amir &amp; Leslie — Carnet de vœux</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Allura&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem("wedding_theme_mode") || "auto";
+          var palette = localStorage.getItem("wedding_palette") || "ivoire-rose";
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved = mode === "dark" || (mode === "auto" && prefersDark) ? "dark" : "light";
+          document.documentElement.setAttribute("data-theme", resolved);
+          document.documentElement.setAttribute("data-theme-mode", mode);
+          document.documentElement.setAttribute("data-palette", palette);
+        } catch (e) {}
+      })();
+    </script>
+    <link data-trunk rel="css" href="styles/tokens.css" />
+    <link data-trunk rel="css" href="styles/app.css" />
+    <link data-trunk rel="copy-dir" href="assets" />
+    <link data-trunk rel="rust" data-bin="weding_voice" data-cargo-features="csr" data-wasm-opt="0" />
+    <script type="module" src="/assets/wavesurfer_bridge.js"></script>
+  </head>
+  <body>
+    <noscript>JavaScript et WebAssembly sont requis pour ouvrir le carnet de vœux d'Amir &amp; Leslie.</noscript>
+  </body>
+</html>

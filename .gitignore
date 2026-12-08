@@ -1,0 +1,6 @@
+/target
+/dist
+.local-demo
+.env
+*.log
+.env
