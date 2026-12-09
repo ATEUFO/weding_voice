@@ -92,14 +92,26 @@ cp .env.example .env
 
 ## Déploiement en production
 
-Le serveur `server` sert à la fois les fichiers statiques compilés dans `dist/` et toutes les routes API `/api/admin/*` :
+### Sur Vercel (sans port, runtime Rust natif `vercel_runtime`)
+Le projet est prêt pour Vercel grâce à [`api/handler.rs`](api/handler.rs) et [`vercel.json`](vercel.json) :
+1. Exécutez `001_initial_schema.sql` et `002_guest_portal.sql` dans Supabase, puis initialisez le PIN avec `cargo run --bin set_pin -- 012027`.
+2. Dans **Vercel Dashboard → Project Settings → Environment Variables** (Production), configurez (sans `PORT`) :
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY` (`sb_secret_...`)
+   - `SESSION_SECRET` (chaîne aléatoire longue)
+   - `COOKIE_SECURE=true`
+   - `PUBLIC_APP_URL=https://votre-domaine.vercel.app`
+3. Déployez via GitHub ou `vercel --prod`.
+
+### Sur VPS / Fly.io / Railway / Render
+Le serveur `server` sert à la fois les fichiers statiques compilés dans `dist/` et toutes les routes API `/api/admin/*` et `/api/public/*` :
 
 ```bash
 trunk build --release
-cargo build --release --features server --bin server
+cargo build --release --bin server
 ```
 
-Déployez le binaire `target/release/server` avec le dossier `dist/` sur **Fly.io**, **Railway**, **Render** ou un VPS derrière Nginx/Caddy TLS (`COOKIE_SECURE=true`).
+Déployez le binaire `target/release/server` avec le dossier `dist/` derrière Nginx/Caddy TLS (`COOKIE_SECURE=true`).
 
 ---
 

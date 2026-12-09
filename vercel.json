@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "rustup target add wasm32-unknown-unknown && (command -v trunk || cargo install trunk --locked) && trunk build --release",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/handler.rs": {
+      "includeFiles": "dist/index.html",
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/handler" },
+    { "source": "/admin", "destination": "/api/handler" },
+    { "source": "/admin/(.*)", "destination": "/api/handler" },
+    { "source": "/qr", "destination": "/api/handler" },
+    { "source": "/og-image.png", "destination": "/api/handler" },
+    { "source": "/manifest.webmanifest", "destination": "/api/handler" },
+    { "source": "/favicon.svg", "destination": "/api/handler" },
+    { "source": "/icon-(.*).png", "destination": "/api/handler" },
+    { "source": "/", "destination": "/api/handler" },
+    { "source": "/voeux", "destination": "/api/handler" },
+    { "source": "/voeux/(.*)", "destination": "/api/handler" },
+    { "source": "/amir-et-leslie", "destination": "/api/handler" }
+  ]
+}
