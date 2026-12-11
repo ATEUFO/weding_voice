@@ -131,3 +131,6 @@ Exécutez également [`supabase/migrations/002_guest_portal.sql`](supabase/migra
 - Enregistrement audio & vidéo (`MediaRecorder`), VU-mètre (`AnalyserNode`), Wake Lock, gestion des interruptions, sauvegarde locale **IndexedDB** et upload direct vers Supabase Storage (protocole **TUS** en morceaux de 6 Mo pour les vidéos + backoff exponentiel)
 - Identité légère sans compte via `edit_token` (haché SHA-256 côté serveur) pour écouter, remplacer ou supprimer ses propres messages
 - Aperçu de partage Open Graph (`/og-image.png` 1200×630), manifeste PWA (`/manifest.webmanifest`) et page admin **`/qr`** avec export QR code HD (PNG/SVG) et carton imprimable
+
+
+..check
